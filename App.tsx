@@ -1,45 +1,51 @@
-/**
- * Sample React Native App
- * https://github.com/facebook/react-native
- *
- * @format
- */
+import React, { useEffect } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { initDb } from './src/db/client';
+import { recoverInterruptedUploads } from './src/upload/queue';
+import { startScheduler, stopScheduler } from './src/upload/scheduler';
+import { useSessionStore } from './src/store/session';
+import Navigation from './src/navigation';
 
-import { NewAppScreen } from '@react-native/new-app-screen';
-import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
-import {
-  SafeAreaProvider,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
-
-function App() {
-  const isDarkMode = useColorScheme() === 'dark';
-
-  return (
-    <SafeAreaProvider>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-      <AppContent />
-    </SafeAreaProvider>
-  );
-}
-
-function AppContent() {
-  const safeAreaInsets = useSafeAreaInsets();
-
-  return (
-    <View style={styles.container}>
-      <NewAppScreen
-        templateFileName="App.tsx"
-        safeAreaInsets={safeAreaInsets}
-      />
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: 2, staleTime: 30_000 },
   },
 });
 
-export default App;
+function AppInner() {
+  const session = useSessionStore((s) => s.session);
+  const restore = useSessionStore((s) => s.restore);
+
+  useEffect(() => {
+    (async () => {
+      await initDb();
+      // Reset any uploads that were in-flight when the process was killed.
+      // Must run before the scheduler starts, otherwise the scheduler would
+      // see 'uploading' rows and skip them (claimForUpload returns false).
+      recoverInterruptedUploads();
+      await restore();
+    })();
+  }, [restore]);
+
+  useEffect(() => {
+    if (session) {
+      startScheduler(session.token);
+    } else {
+      stopScheduler();
+    }
+    return () => stopScheduler();
+  }, [session]);
+
+  return <Navigation />;
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <SafeAreaProvider>
+        <AppInner />
+      </SafeAreaProvider>
+    </QueryClientProvider>
+  );
+}

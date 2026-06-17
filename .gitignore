@@ -73,3 +73,11 @@ yarn-error.log
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+# Environment
+.env
+
+# Local SQLite artifacts
+*.db
+*.db-wal
+*.db-shm
